@@ -1,0 +1,22 @@
+{
+    "KPackageStructure": "Plasma/Applet",
+    "KPlugin": {
+        "Id": "com.misakisata.soundroute",
+        "Name": "声渡音频路由",
+        "Name[en]": "SoundRoute",
+        "Description": "图形化应用音频路由；同一应用的多路音频合并展示、整组切换并记住输出",
+        "Description[en]": "Visual app audio routing; grouped streams switch together and remember their output",
+        "Icon": "audio-volume-high",
+        "Category": "Multimedia",
+        "Authors": [
+            {
+                "Name": "MisakiSATA"
+            }
+        ],
+        "License": "MIT",
+        "Version": "0.4.0"
+    },
+    "X-Plasma-API-Minimum-Version": "6.0",
+    "X-Plasma-NotificationArea": "true",
+    "X-Plasma-NotificationAreaCategory": "Hardware"
+}
