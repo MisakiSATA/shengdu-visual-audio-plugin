@@ -36,21 +36,29 @@ function property(object, key) {
     return value === undefined || value === null ? "" : String(value).trim();
 }
 
+var _prettyBinaryCache = ({});
+
 function prettyBinary(binary) {
     if (!binary) {
         return "";
     }
-    var normalized = String(binary).toLowerCase()
+    var key = String(binary);
+    if (_prettyBinaryCache[key] !== undefined) {
+        return _prettyBinaryCache[key];
+    }
+    var normalized = key.toLowerCase()
         .replace(/\.bin$/, "")
         .replace(/\.exe$/, "");
-    if (PRETTY_BINARIES[normalized]) {
-        return PRETTY_BINARIES[normalized];
+    var pretty = PRETTY_BINARIES[normalized];
+    if (!pretty) {
+        pretty = normalized.split(/[-_.]/).filter(function (part) {
+            return part.length > 0;
+        }).map(function (part) {
+            return part.charAt(0).toUpperCase() + part.slice(1);
+        }).join(" ");
     }
-    return normalized.split(/[-_.]/).filter(function (part) {
-        return part.length > 0;
-    }).map(function (part) {
-        return part.charAt(0).toUpperCase() + part.slice(1);
-    }).join(" ");
+    _prettyBinaryCache[key] = pretty;
+    return pretty;
 }
 
 function isGenericApp(name) {

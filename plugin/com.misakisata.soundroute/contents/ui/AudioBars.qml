@@ -18,7 +18,7 @@ Item {
                 height: active ? 5 + index * 2 : 4
                 radius: 1.1
                 anchors.verticalCenter: parent.verticalCenter
-                color: bars.active ? bars.barColor : bars.barColor
+                color: bars.barColor
                 opacity: bars.active ? 0.9 - index * 0.12 : 0.38
 
                 SequentialAnimation on height {

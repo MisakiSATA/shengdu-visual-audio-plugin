@@ -11,6 +11,9 @@ Item {
     property var appletConfig: null
     property bool animationsEnabled: true
     property bool groupRefreshPending: false
+    property bool groupFullRefreshPending: false
+    property bool groupValueRefreshPending: false
+    property bool edgeRepaintPending: false
 
     Kirigami.Theme.colorSet: Kirigami.Theme.Window
     Kirigami.Theme.inherit: false
@@ -53,6 +56,7 @@ Item {
     property string toastText: ""
     property var groupTargets: ({})
     property var groupCache: ({})
+    property var routeCounts: ({})
 
     signal closeRequested()
 
@@ -126,7 +130,20 @@ Item {
             return;
         }
         root.groupRefreshPending = false;
+        root.groupFullRefreshPending = true;
+        root.groupValueRefreshPending = false;
         groupRefreshTimer.restart();
+    }
+
+    function scheduleGroupValueRefresh() {
+        if (!root.animationsEnabled) {
+            root.groupRefreshPending = true;
+            return;
+        }
+        root.groupValueRefreshPending = true;
+        if (!groupRefreshTimer.running) {
+            groupRefreshTimer.start();
+        }
     }
 
     function refreshSourceGroups() {
@@ -171,6 +188,7 @@ Item {
         }
 
         var cache = ({});
+        var counts = ({});
         for (var c = 0; c < keys.length; ++c) {
             var cacheKey = keys[c];
             var cacheStreams = groups[cacheKey];
@@ -195,8 +213,11 @@ Item {
             for (var cm = 0; cm < cacheStreams.length; ++cm) {
                 var cachedStream = cacheStreams[cm];
                 var sinkIndex = Number(cachedStream.deviceIndex);
-                if (isFinite(sinkIndex) && entry.sinkIndexes.indexOf(sinkIndex) < 0) {
-                    entry.sinkIndexes.push(sinkIndex);
+                if (isFinite(sinkIndex)) {
+                    counts[sinkIndex] = (counts[sinkIndex] || 0) + 1;
+                    if (entry.sinkIndexes.indexOf(sinkIndex) < 0) {
+                        entry.sinkIndexes.push(sinkIndex);
+                    }
                 }
                 if (!cachedStream.corked) {
                     entry.active = true;
@@ -222,21 +243,21 @@ Item {
             cache[cacheKey] = entry;
         }
         root.groupCache = cache;
+        root.routeCounts = counts;
 
-        var listChanged = sourceGroups.count !== keys.length;
-        if (!listChanged) {
-            for (var l = 0; l < keys.length; ++l) {
-                if (sourceGroups.get(l).groupKey !== keys[l]) {
-                    listChanged = true;
-                    break;
-                }
+        // Update the small key model in place. Clearing it would destroy and
+        // recreate every card whenever one stream appears or disappears.
+        var commonRows = Math.min(sourceGroups.count, keys.length);
+        for (var l = 0; l < commonRows; ++l) {
+            if (sourceGroups.get(l).groupKey !== keys[l]) {
+                sourceGroups.setProperty(l, "groupKey", keys[l]);
             }
         }
-        if (listChanged) {
-            sourceGroups.clear();
-            for (var k = 0; k < keys.length; ++k) {
-                sourceGroups.append({ "groupKey": keys[k] });
-            }
+        while (sourceGroups.count > keys.length) {
+            sourceGroups.remove(sourceGroups.count - 1);
+        }
+        for (var k = sourceGroups.count; k < keys.length; ++k) {
+            sourceGroups.append({ "groupKey": keys[k] });
         }
 
         root._sourceGroupCount = keys.length;
@@ -251,6 +272,53 @@ Item {
         } else if (root.selectedGroupKey !== "" && cache[root.selectedGroupKey]) {
             root.selectedStream = cache[root.selectedGroupKey].primary;
         }
+    }
+
+    function refreshGroupValues() {
+        var cache = root.groupCache;
+        var next = ({});
+        var changed = false;
+        for (var key in cache) {
+            var entry = cache[key];
+            if (!entry) {
+                continue;
+            }
+            var active = false;
+            var muted = true;
+            var totalVolume = 0;
+            for (var i = 0; i < entry.streams.length; ++i) {
+                var stream = entry.streams[i];
+                if (!stream.corked) {
+                    active = true;
+                }
+                if (!stream.muted) {
+                    muted = false;
+                }
+                totalVolume += Number(stream.volume || 0);
+            }
+            var volume = Audio.volumeFraction(totalVolume / Math.max(1, entry.count));
+            if (entry.active !== active || entry.muted !== muted
+                    || Math.abs(entry.volume - volume) > 0.0001) {
+                var updated = {};
+                for (var p in entry) {
+                    updated[p] = entry[p];
+                }
+                updated.active = active;
+                updated.muted = muted;
+                updated.volume = volume;
+                next[key] = updated;
+                changed = true;
+            } else {
+                next[key] = entry;
+            }
+        }
+        if (!changed) {
+            return;
+        }
+        root.groupCache = next;
+        root.groupRevision++;
+        root.scheduleEdges();
+        root.scheduleRecompute();
     }
 
     function selectSource(stream) {
@@ -288,8 +356,7 @@ Item {
         for (var i = 0; i < entry.streams.length; ++i) {
             entry.streams[i].volume = Audio.clampVolume(value * 65536);
         }
-        root.dataRevision++;
-        root.scheduleGroupRefresh();
+        root.scheduleGroupValueRefresh();
     }
 
     function toggleGroupMute(key) {
@@ -301,8 +368,7 @@ Item {
         for (var i = 0; i < entry.streams.length; ++i) {
             entry.streams[i].muted = nextMuted;
         }
-        root.dataRevision++;
-        root.scheduleGroupRefresh();
+        root.scheduleGroupValueRefresh();
     }
 
     function sinkRepeaterIndexForDevice(deviceIndex) {
@@ -428,8 +494,7 @@ Item {
         for (var i = 0; i < entry.streams.length; ++i) {
             entry.streams[i].muted = nextMuted;
         }
-        root.dataRevision++;
-        root.scheduleGroupRefresh();
+        root.scheduleGroupValueRefresh();
     }
 
     function routeSelectedTo(sinkObject) {
@@ -487,7 +552,14 @@ Item {
     }
 
     function scheduleEdges() {
-        edgeRepaintTimer.restart();
+        // Coalesce scroll, hover and model updates into at most one paint per
+        // frame instead of repainting the full-width canvas for every event.
+        if (edgeRepaintTimer.running) {
+            root.edgeRepaintPending = true;
+            return;
+        }
+        root.edgeRepaintPending = false;
+        edgeRepaintTimer.start();
     }
 
     function scheduleRecompute() {
@@ -532,19 +604,7 @@ Item {
     }
 
     function routeCountFor(sinkIndex) {
-        var count = 0;
-        for (var key in root.groupCache) {
-            var entry = root.groupCache[key];
-            if (!entry) {
-                continue;
-            }
-            for (var i = 0; i < entry.streams.length; ++i) {
-                if (Number(entry.streams[i].deviceIndex) === Number(sinkIndex)) {
-                    count++;
-                }
-            }
-        }
-        return count;
+        return Number(root.routeCounts[Number(sinkIndex)] || 0);
     }
 
     function saveScroll() {
@@ -664,6 +724,10 @@ Item {
             if (root.animationsEnabled) {
                 edgeCanvas.requestPaint();
             }
+            if (root.edgeRepaintPending) {
+                root.edgeRepaintPending = false;
+                edgeRepaintTimer.start();
+            }
         }
     }
 
@@ -688,7 +752,16 @@ Item {
         id: groupRefreshTimer
         interval: 32
         repeat: false
-        onTriggered: root.refreshSourceGroups()
+        onTriggered: {
+            if (root.groupFullRefreshPending) {
+                root.groupFullRefreshPending = false;
+                root.groupValueRefreshPending = false;
+                root.refreshSourceGroups();
+            } else if (root.groupValueRefreshPending) {
+                root.groupValueRefreshPending = false;
+                root.refreshGroupValues();
+            }
+        }
     }
 
     Timer {
@@ -1205,12 +1278,12 @@ Item {
 
             Connections {
                 target: root
-                function onSelectedStreamChanged() { edgeCanvas.requestPaint(); }
-                function onSelectedGroupKeyChanged() { edgeCanvas.requestPaint(); }
-                function onSourceScrollChanged() { edgeCanvas.requestPaint(); }
-                function onSinkScrollChanged() { edgeCanvas.requestPaint(); }
-                function onDataRevisionChanged() { edgeCanvas.requestPaint(); }
-                function onGroupRevisionChanged() { edgeCanvas.requestPaint(); }
+                function onSelectedStreamChanged() { root.scheduleEdges(); }
+                function onSelectedGroupKeyChanged() { root.scheduleEdges(); }
+                function onSourceScrollChanged() { root.scheduleEdges(); }
+                function onSinkScrollChanged() { root.scheduleEdges(); }
+                function onDataRevisionChanged() { root.scheduleEdges(); }
+                function onGroupRevisionChanged() { root.scheduleEdges(); }
                 function onWidthChanged() { edgeCanvas.requestPaint(); }
                 function onHeightChanged() { edgeCanvas.requestPaint(); }
             }
@@ -1239,9 +1312,9 @@ Item {
                                 && model.PulseObject.objectName !== undefined
                                 ? model.PulseObject : null
                         ignoreUnknownSignals: true
-                        function onVolumeChanged() { root.scheduleGroupRefresh(); }
-                        function onMutedChanged() { root.scheduleGroupRefresh(); }
-                        function onCorkedChanged() { root.scheduleGroupRefresh(); }
+                        function onVolumeChanged() { root.scheduleGroupValueRefresh(); }
+                        function onMutedChanged() { root.scheduleGroupValueRefresh(); }
+                        function onCorkedChanged() { root.scheduleGroupValueRefresh(); }
                         function onDeviceIndexChanged() { root.scheduleGroupRefresh(); }
                     }
                 }
