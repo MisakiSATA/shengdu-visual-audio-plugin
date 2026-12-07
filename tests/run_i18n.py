@@ -62,13 +62,44 @@ def build_catalog(prefix):
     return False
 
 
-def run_probe(prefix, language, locale):
+def available_locales():
+    try:
+        result = subprocess.run(["locale", "-a"], text=True,
+                                stdout=subprocess.PIPE,
+                                stderr=subprocess.DEVNULL, timeout=20)
+    except Exception:
+        return []
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def pick_base_locale():
+    """Return an installed, non-C locale, or "" when the machine has none.
+
+    gettext selects the catalog from LANGUAGE, but it ignores LANGUAGE while the
+    effective locale is C/POSIX, and setlocale() falls back to C when the
+    requested locale was never generated.  So the base locale only has to exist
+    and not be C — the language under test comes from LANGUAGE alone.
+    """
+    available = available_locales()
+    by_name = {name.lower(): name for name in available}
+    for candidate in ("zh_cn.utf-8", "zh_cn.utf8", "en_us.utf-8", "en_us.utf8"):
+        if candidate in by_name:
+            return by_name[candidate]
+    for name in available:
+        lowered = name.lower()
+        if lowered in ("c", "posix") or lowered.startswith(("c.", "posix.")):
+            continue
+        return name
+    return ""
+
+
+def run_probe(prefix, language, base_locale):
     environment = os.environ.copy()
     environment.update({
         "XDG_DATA_HOME": prefix,
         "LANGUAGE": language,
-        "LANG": locale,
-        "LC_ALL": locale,
+        "LANG": base_locale,
+        "LC_ALL": base_locale,
         "QT_QPA_PLATFORM": "offscreen",
         "QT_QUICK_BACKEND": "software",
     })
@@ -92,10 +123,18 @@ def main():
             print("SKIP: no msgfmt and no prebuilt zh_CN catalog", flush=True)
             sys.exit(SKIP_EXIT)
 
-        runs = (("zh_CN", "zh_CN.UTF-8"), ("en_US", "en_US.UTF-8"))
+        base_locale = pick_base_locale()
+        if not base_locale:
+            print("SKIP: no non-C locale is installed, so gettext would ignore "
+                  "LANGUAGE; generate one (for example zh_CN.UTF-8) to verify "
+                  "the catalogs", flush=True)
+            sys.exit(SKIP_EXIT)
+        print(f"base locale: {base_locale}", flush=True)
+
+        runs = ("zh_CN", "en_US")
         results = {}
-        for language, locale in runs:
-            code, output, values = run_probe(prefix, language, locale)
+        for language in runs:
+            code, output, values = run_probe(prefix, language, base_locale)
             if code != 0:
                 print(f"PROBE-FAIL {language} exit={code}\n{output}", flush=True)
                 sys.exit(2)
