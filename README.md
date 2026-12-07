@@ -1,180 +1,300 @@
-# 声渡 · 可视化音频插件（SoundRoute）
+# SoundRoute
 
-> 一个 **KDE Plasma 6 系统托盘插件**，把本机音频路由画成一张可操作的图：
-> 应用模块 → 输出设备模块，连线直达。
+**English** | [Chinese (Simplified)](README.zh_CN.md)
 
-不是独立窗口程序，也不是 Electron 壳。它作为原生 Plasma 小程序运行在
-`plasmashell` 内，**没有常驻后台进程**，直接使用 KDE 自带的
-`plasma-pa` 音量模型读写 PipeWire/PulseAudio。
+> A KDE Plasma 6 system tray applet that draws PipeWire/PulseAudio routing as a
+> live map: application cards on the left, output devices on the right, one
+> click to connect.
 
-![声渡音频路由面板](docs/preview-dark.png)
+SoundRoute is not a standalone window or an Electron shell. It is a native
+Plasma applet running inside `plasmashell`, with **no background daemon**. It
+reads and writes the same volume models as KDE's own volume applet
+(`plasma-pa`), so routing stays in sync with the rest of your desktop.
 
-*深色主题预览（演示数据；实际设备与应用由 PipeWire/PulseAudio 实时提供）*
+![SoundRoute routing panel](docs/preview-dark.png)
 
-## 功能
+*Dark theme preview with demo data. Real devices and applications come from
+PipeWire/PulseAudio at runtime.*
 
-- **模块直连**：左侧是应用模块，右侧是输出设备模块，路由以直达连线展示，没有中间节点。
-- **同一应用多流合并**：YesPlayMusic、Chrome 等应用的多条 PipeWire 流会合并成一张卡片，
-  显示“N 路”；路由时整组切换，新出现的同应用流会自动跟随。
-- **点击即路由**：选中一个应用模块，再点输出设备模块，音频立即改道。
-- **每条链路可读**：应用卡片显示当前去向；全部连线会按选择/悬停高亮。
-- **音量与静音**：应用组音量、输出设备音量都能直接拖动；应用卡片中点静音会作用于该应用全部流。
-- **记住应用输出**：路由目标按应用保存，设备重新插拔时优先按设备名匹配；插件重载后新流会继续使用保存的目标。
-- **轻量运行**：每个应用只创建一张卡片，重复流不再保留隐藏 delegate；分组结果缓存；弹窗收起后暂停活动条、端口脉冲和连线重绘。
-- **可撤销**：每次路由后提示条提供“撤销”，也支持 `Ctrl+Z` 回退最近 5 次路由。
-- **键盘直达**：`1–9` 选择应用，`↑/↓` 切换应用，`←/→` 选择输出，`Enter` 接入，`M` 静音，`Esc` 取消。
-- **默认输出**：设备卡片右下角的星标更改系统默认输出。
-- **系统托盘音量集成**：
-  - 托盘图标随默认输出音量/静音状态变化。
-  - 图标上滚动滚轮即可调音量。
-  - 中键切换静音；左键打开完整路由面板。
-  - 工具提示显示默认输出和设备/应用数量。
-- **随主题适配**：面板颜色跟随 Plasma 的浅色/深色方案与强调色。
-- **实时同步**：PipeWire/PulseAudio 的设备、应用和播放状态变化会自动更新。
-- **低占用**：无独立进程、无 WebView、无网络访问、无遥测。
+## Features
 
-选中应用模块后的状态（同一应用的多路音频会合并显示）：
+- **Direct map, no extra hops**: app streams on the left, output devices on the
+  right, and a line for every live route.
+- **One card per application**: several PipeWire streams from the same app are
+  merged into one card labelled with a stream count (`2 streams`). Routing the
+  card moves the whole group at once.
+- **Two-click routing**: select an app card, then click an output card. Audio
+  moves immediately.
+- **Readable state**: every card shows where it currently goes; lines highlight
+  on hover and selection.
+- **Group volume and mute**: drag an app group's volume bar, or mute the group
+  from its speaker button. A device's own volume and mute work the same way.
+- **Remembered output**: the target is stored per application (by app identity,
+  not by stream index). New streams of that app follow the last target, and the
+  remembered device is matched by name when a device is replugged.
+- **External changes are respected**: if you move an app with another tool
+  (for example the standard volume applet), SoundRoute keeps that choice
+  instead of snapping the stream back to its saved target.
+- **Undo**: after each route a toast offers Undo; `Ctrl+Z` also steps back
+  through the last five route changes.
+- **Keyboard control**: `1`–`9`, arrow keys, `Enter`, `M`, `Esc`, and `Ctrl+Z`.
+- **Default output switcher**: the star on a device card sets the system
+  default output.
+- **System tray integration**:
+  - the tray icon mirrors the default output's volume and mute state;
+  - the mouse wheel over the icon changes the default output volume;
+  - middle-click toggles mute;
+  - left-click opens the full routing panel;
+  - the tooltip lists the default output and stream/device counts.
+- **Theme aware**: colours follow Plasma's light/dark colour scheme and accent
+  colour.
+- **Live updates**: device, stream and playback-state changes from
+  PipeWire/PulseAudio appear without reopening the panel.
+- **Lightweight**: no separate process, no WebView, no network access, no
+  telemetry.
 
-![选中路由源](docs/preview-selected.png)
+After selecting an application (its multiple streams are shown as one group):
 
-## 安装
+![A selected routing source](docs/preview-selected.png)
 
-### 需要
+## Requirements
 
-- KDE Plasma **6.x**（已在 Plasma 6.8.2 上验证）
-- `plasma-pa`（KDE 音频小组件后端）
-- `kpackage` / `kpackagetool6`
+- KDE Plasma **6.x** (tested on Plasma 6.8.2 and 6.8.4)
+- `plasma-pa` — KDE's PipeWire/PulseAudio volume backend
+- `kpackagetool6` — provided by the `kpackage` package
 
-### 安装插件
+Optional, for translations, building and verification:
+
+- `gettext` (`msgfmt`): both installers compile `po/*.po`; without it the
+  applet still installs, but untranslated
+- CMake 3.21+ for the CMake install method
+- `qmllint` (from `qt6-declarative`) for QML linting
+- Python 3 with `PyQt6` for the offscreen preview renderer
+
+## Installation
+
+### Option A: kpackagetool6 (simplest)
 
 ```bash
+git clone https://github.com/MisakiSATA/shengdu-visual-audio-plugin.git
+cd shengdu-visual-audio-plugin
 ./scripts/install.sh
 ```
 
-脚本只把小组件安装到你的用户级 Plasma 小程序目录，**不会自动改你的面板**。
-然后：
+The script copies the applet to a temporary staging directory, compiles
+`po/*.po` with `msgfmt` into that copy (when gettext is installed), and then
+runs `kpackagetool6 --upgrade` / `--install` on the staged copy. The source
+tree stays untouched and the installed applet includes its translations. If
+`msgfmt` is missing, the script says so and installs without translations.
 
-1. 右键点击面板 → **进入编辑模式** → **添加组件**。
-2. 搜索「声渡音频路由」，拖到面板上。
-3. 点击托盘图标即可打开路由面板。
+It installs into your user-level Plasma package directory only. It never edits
+your panel and never restarts `plasmashell`.
 
-也可以把它放进系统托盘：右键系统托盘 → **配置系统托盘** → 在
-“额外项目/条目”中启用「声渡音频路由」。这样它会和系统音量图标并排出现。
+### Option B: CMake
 
-### 更新后不显示新界面？
+```bash
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX="$HOME/.local"
+cmake --build build
+cmake --install build
+```
 
-Plasma 会缓存已加载的 QML。安装/更新后在运行中的面板上如果仍是旧界面，重启一次
-Plasma workspace 即可：
+This installs to
+`$HOME/.local/share/plasma/plasmoids/com.misakisata.soundroute` and compiles
+`po/*.po` into the package when catalogs are present. If `po/` does not exist,
+the build prints a note and skips translations. For a system-wide install use
+`-DCMAKE_INSTALL_PREFIX=/usr` and run the install step with appropriate
+privileges. CMake also writes a copy of the catalogs under the standard locale
+directory so offscreen previews/tests can resolve them outside plasmashell;
+the installed applet itself does not need that copy.
+
+### Add it to a panel or the system tray
+
+1. Right-click the panel → **Enter Edit Mode** → **Add Widgets**.
+2. Search for **SoundRoute** (the localized name is shown in non-English
+   locales) and drag it onto the panel.
+3. To keep it in the system tray: right-click the tray → **Configure System
+   Tray** → **Extra Items** → enable **SoundRoute**. It then sits next to the
+   standard volume icon.
+4. Wheel on the icon adjusts volume, middle-click mutes, left-click opens the
+   routing panel.
+
+### After an update
+
+Plasma caches loaded QML. If an updated applet still shows the old UI, restart
+Plasma once yourself:
 
 ```bash
 systemctl --user restart plasma-plasmashell.service
 ```
 
-### 卸载
+None of the project scripts do this automatically.
+
+### Uninstall
 
 ```bash
 ./scripts/uninstall.sh
 ```
 
-## 使用
+or:
 
-| 操作 | 效果 |
+```bash
+kpackagetool6 --type Plasma/Applet --remove com.misakisata.soundroute
+```
+
+## Usage
+
+Routing is a **two-step** operation: first click the **app card** (not its
+volume bar), then click the **upper part** of an output card. The app card
+gains an accent border and a "selected" note. The volume bar, speaker button
+and star at the bottom of an output card change volume, mute and the system
+default output — they do not move routes.
+
+| Action | Effect |
 | --- | --- |
-| 点击应用模块 | 选中该应用；再次点击或按 `Esc` 取消 |
-| 选中应用后点击输出模块 | 将该应用全部音频流路由到目标设备 |
-| 拖动音量条 | 直接调整该应用组或输出设备的音量 |
-| 点击扬声器图标 | 静音/取消静音 |
-| 点击输出模块右下角的 ☆ | 设为系统默认输出 |
-| 托盘图标滚轮 | 调整默认输出音量 |
-| 托盘图标中键 | 默认输出静音切换 |
-| 托盘图标左键 | 打开路由面板 |
-| `1–9` | 选中第 N 个应用模块 |
-| `↑ / ↓` | 切换应用模块 |
-| `← / →` | 选择目标输出模块 |
-| `Enter` | 将选中应用接入当前高亮的输出 |
-| `M` | 静音/取消静音选中应用 |
-| `Ctrl+Z` | 撤销最近一次路由 |
+| Click an app card | Select that application; click again or press `Esc` to cancel |
+| Click an output card while an app is selected | Move every stream of that app to the device |
+| Drag a volume bar | Adjust the app group's or the device's volume |
+| Click a speaker button | Mute/unmute the app group or the device |
+| Click the ☆ on a device card | Make it the system default output |
+| Wheel over the tray icon | Adjust the default output volume |
+| Middle-click the tray icon | Toggle mute on the default output |
+| Left-click the tray icon | Open the routing panel |
+| `1`–`9` | Select app card N |
+| `Shift+1`–`Shift+9` | Route the selected app straight to output N (best effort; desktop shortcuts may intercept) |
+| `↑` / `↓` | Move the app selection |
+| `←` / `→` | Choose the target output |
+| `Enter` | Route the selected app to the highlighted output |
+| `M` | Mute/unmute the selected app |
+| `Ctrl+Z` | Undo the most recent route change |
+| `Esc` | Clear the selection |
 
-> **路由是两步操作**：先点击左侧应用卡片（不要点卡片底部的音量条），
-> 卡片出现强调色边框、底部提示“已选择…”；然后再点击右侧输出模块卡片的
-> 上半部分。同一应用的多条音频流会一起切换。输出卡片底部的音量条、
-> 扬声器图标和 ☆ 分别只调音量、静音和设置系统默认输出，不会切换路由。
+### Applications with several audio streams
 
-### 同一应用有多路音频时怎么处理？
+Electron/Chromium apps such as Chrome or YesPlayMusic can keep more than one
+`sink-input` alive (multiple media contexts, a playback instance switch, or an
+output device change). SoundRoute groups streams by application identity — the
+executable name first, then the application name — rather than by display title
+or stream index, shows the count on one card, and moves all of the app's streams
+together.
 
-YesPlayMusic、Chrome 等 Electron/Chromium 应用可能在多个 `<audio>`/WebAudio
-上下文、切换播放实例或音频设备变化时同时保留两条 `sink-input`。插件会按应用
-合并成一张卡片，并标注“2 路”等数量；点击输出设备时会一次性移动该应用的全部流。
+When the app later creates a new stream, that stream joins the most recently
+chosen output for the app. If you change an existing stream's output with
+another tool, SoundRoute does not force it back to the remembered target; the
+saved target is applied to new streams, not used to police your external
+changes.
 
-路由完成后，如果该应用又创建了新的音频流，插件会把新流自动接入最近一次选择的
-输出设备，避免“已经开始播放后切不过去”的情况。
+### Undo
 
-## 设计说明
+Every route change records the previous device and the app's previous saved
+target. The toast's **Undo** button and `Ctrl+Z` restore both, up to five
+changes back. Streams that have already ended are skipped safely.
 
-KDE 官方音量弹窗是 `plasma-pa` 中编译死的 C++ 小组件，没有公开的“在音量
-弹窗内追加一个页签”的扩展点。这个项目采用 Plasma 官方支持的原生插件路径：
+## Translations
 
-- 以 **Plasma Applet** 的形式安装，可放在面板或系统托盘；
-- 复用 `org.kde.plasma.private.volume` 的原生 `SinkModel` / `SinkInputModel`，
-  因此设备状态与应用路由和系统音量组件完全同步；
-- 托盘图标本身就是一个音量控件（滚轮/中键），点击后展示路由图。
+The applet's UI strings go through standard gettext catalogs in `po/`. English
+is the source language; a Simplified Chinese catalog ships with the release.
+Both installation paths include translations: `scripts/install.sh` compiles
+them into a staged package before calling `kpackagetool6`, and the CMake
+install compiles them into the package. The installed catalog is
+`contents/locale/<lang>/LC_MESSAGES/plasma_applet_com.misakisata.soundroute.mo`;
+Plasma registers that domain for the applet automatically. CMake also writes a
+copy under the standard locale directory for offscreen previews/tests, but the
+installed applet does not need it.
 
-如果你要求它**字面意义上嵌进系统音量弹窗内部**，需要 fork/补丁
-`plasma-pa` 的 QML/C++ 组件并替换系统包。这是另一条路线，默认不会去改
-用户的系统组件；需要的话可以在此插件之外单独做。
+Plasma selects the catalog that matches your Plasma language; there is no
+in-app language switch.
 
-> 注意：KDE 的 `private.volume` 模块属于 Plasma 私有 API，跨 Plasma
-> 大版本升级时可能需要跟随调整。
+To test a language, change **System Settings → Regional Settings → Language**
+and restart `plasmashell`. For a one-off test without changing your settings:
 
-## 项目结构
+```bash
+systemctl --user set-environment LANGUAGE=zh_CN
+systemctl --user restart plasma-plasmashell.service
+# undo later with: systemctl --user unset-environment LANGUAGE
+```
+
+## Design notes
+
+KDE's official volume popup lives in `plasma-pa` as a compiled C++ applet. It
+has no public extension point for adding a routing tab, and its QML/C++ pieces
+are effectively dead code for third-party extension. SoundRoute therefore uses
+the supported native-plugin route instead:
+
+- it is installed as a **Plasma Applet** and can live on a panel or in the
+  system tray;
+- it reuses the native `SinkModel` / `SinkInputModel` from
+  `org.kde.plasma.private.volume`, so device state and app routing stay
+  consistent with the system volume applet;
+- the tray icon itself is the volume control (wheel/middle-click), and opening
+  it shows the routing map.
+
+Embedding the map *inside* the system volume popup would require forking or
+patching `plasma-pa` and replacing the system package. That is a different
+project and is intentionally not done here.
+
+> Note: `org.kde.plasma.private.volume` is a Plasma private API and may need
+> adjustments across Plasma major versions.
+
+## Development and verification
+
+Everything below is offscreen: no window opens and no audio is routed.
+
+```bash
+./scripts/check.sh        # qmllint + msgfmt --check + offscreen render
+./scripts/lint.sh         # qmllint only
+./scripts/preview.sh /tmp/soundroute.png
+```
+
+`./scripts/check.sh` runs all three checks, then prints a final
+`Result: PASS` or `Result: FAIL` and exits non-zero when any check failed. Use
+`--no-preview` on machines without PyQt6.
+
+Build and inspect the install without touching your real Plasma data:
+
+```bash
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/tmp/soundroute-prefix
+cmake --build build
+cmake --install build
+XDG_DATA_HOME=/tmp/soundroute-prefix/share \
+  kpackagetool6 --type Plasma/Applet --list
+```
+
+The silent audio regression tests (temporary `null-sink`s, click routing,
+group merging, undo, volume drag) are documented in
+[`tests/README.md`](tests/README.md). They are not part of `check.sh` because
+they create temporary audio devices.
+
+## Project structure
 
 ```text
 plugin/com.misakisata.soundroute/
-├── metadata.json                 # Plasma Applet 元数据 / 托盘声明
-├── contents/config/main.xml      # 保存应用路由目标
+├── metadata.json                 # Plasma Applet metadata / tray declaration
+├── contents/config/main.xml      # persisted per-app route targets
 └── contents/ui/
-    ├── main.qml                  # 小程序入口、托盘图标、弹出面板
-    ├── RoutePanel.qml            # 路由图、交互、布局
-    ├── StreamCard.qml            # 应用音频卡片
-    ├── SinkCard.qml              # 输出设备卡片
-    ├── VolumeBar.qml             # 自定义音量条
-    ├── AudioBars.qml             # 活动状态指示
-    ├── SRPalette.qml             # 跟随 Plasma 主题的颜色
-    └── audio.js                  # 名称/图标/音量工具
+    ├── main.qml                  # applet entry, tray icon, popup
+    ├── RoutePanel.qml            # routing graph, interaction, layout
+    ├── StreamCard.qml            # application stream card
+    ├── SinkCard.qml              # output device card
+    ├── VolumeBar.qml             # custom volume bar
+    ├── AudioBars.qml             # playback activity indicator
+    ├── SRPalette.qml             # Plasma theme colours
+    ├── SRStrings.qml             # translated UI strings
+    └── audio.js                  # naming/icon/volume helpers
+po/                               # gettext catalogs (optional)
+tests/                            # offscreen preview + audio regression tools
+scripts/                          # install, uninstall, check, lint, preview
+CMakeLists.txt                    # staging + translations + install
+.github/workflows/ci.yml          # Arch container CI
 ```
 
-## 开发与静默验证
+## Privacy
 
-```bash
-./scripts/lint.sh       # qmllint 全部 QML
-./scripts/preview.sh    # 离屏渲染预览，不会弹窗
-```
-
-`tests/preview.qml` 使用模拟应用源与模拟输出设备，因此可以在不产生声音、
-不改变路由的情况下检查视觉和交互。`tests/capture_preview.py`
-需要 PyQt6；运行时使用 `offscreen` 平台和软件渲染。
-
-完整的离屏回归测试（点击路由、多流合并、音量/静音、动画暂停、增删流）见
-[`tests/README.md`](tests/README.md)。这些脚本会临时创建 `null-sink`
-播放静音数据，结束时自动清理。
-
-安装前验证：
-
-```bash
-XDG_DATA_HOME=/tmp/soundroute-data \
-  kpackagetool6 --type Plasma/Applet --install plugin/com.misakisata.soundroute
-
-XDG_DATA_HOME=/tmp/soundroute-data XDG_CONFIG_HOME=/tmp/soundroute-config \
-  QT_QPA_PLATFORM=offscreen \
-  plasmawindowed com.misakisata.soundroute
-```
-
-## 隐私与占用
-
-- 全本地运行；不联网、不采集数据。
-- 不修改除音频路由/音量/静音/默认输出之外的系统设置。
-- 插件生命周期由 `plasmashell` 管理；关闭面板不会留下后台程序。
+- Runs entirely locally; no network access, no telemetry.
+- Changes only audio routing, volume, mute and the default output.
+- The applet's lifetime is managed by `plasmashell`; closing the panel leaves
+  no background program behind.
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE). Changes are listed in
+[CHANGELOG.md](CHANGELOG.md).

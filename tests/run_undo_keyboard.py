@@ -1,175 +1,156 @@
-import subprocess
+"""Keyboard selection/routing, Ctrl+Z undo and the toast's Undo action.
+
+Arrow keys are only used to move the highlight; Enter is pressed once the
+highlight is on a temporary null sink, so no silence is ever sent to a real
+device.
+"""
+
 import sys
 from pathlib import Path
 
-from PyQt6.QtCore import QEventLoop, QTimer, QUrl, Qt, qInstallMessageHandler
-from PyQt6.QtGui import QGuiApplication
-from PyQt6.QtQuick import QQuickView, QQuickItem
-from PyQt6.QtTest import QTest
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-ROOT = Path(__file__).resolve().parent
-ERRORS = []
+import harness as h
 
-def handler(mode, context, message):
-    if any(token in message for token in ("Error", "error", "Invalid", "undefined", "Unable", "Cannot", "TypeError")):
-        ERRORS.append(message)
-        print("QML:", message, flush=True)
+h.skip_unless_audio("undo/keyboard")
+view = h.load_view(h.ROOT / "live_panel_test.qml")
+QTest = h.QTest
+Qt = h.Qt
 
-qInstallMessageHandler(handler)
-app = QGuiApplication(sys.argv)
-view = QQuickView()
-view.setResizeMode(QQuickView.ResizeMode.SizeRootObjectToView)
-view.resize(940, 620)
-view.setSource(QUrl.fromLocalFile(str(ROOT / "live_panel_test.qml")))
-if view.status() == QQuickView.Status.Error:
-    for error in view.errors():
-        print(error.toString(), file=sys.stderr)
-    sys.exit(1)
-view.show()
-view.requestActivate()
+APP = "SoundRouteUndoTest"
 
-def wait(ms):
-    loop = QEventLoop()
-    QTimer.singleShot(ms, loop.quit)
-    loop.exec()
 
-def walk(obj):
-    yield obj
-    if isinstance(obj, QQuickItem):
-        for child in obj.childItems():
-            yield from walk(child)
+def sink_card_indexes():
+    indexes = {}
+    for position, card in enumerate(h.find_all(view, "SinkCard")):
+        sink = card.property("sink")
+        if sink is not None:
+            indexes[int(sink.property("index"))] = position
+    return indexes
 
-def pactl(*args):
-    return subprocess.run(["pactl", *args], check=True, text=True,
-                          stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout
 
-def sink_index(name):
-    for line in pactl("list", "short", "sinks").splitlines():
-        parts = line.split("\t")
-        if len(parts) >= 2 and parts[1] == name:
-            return int(parts[0])
-    raise RuntimeError("sink not found " + name)
+def move_highlight_to(panel, target_position):
+    guard = 0
+    while panel.property("keyboardSinkIndex") != target_position and guard < 200:
+        current = panel.property("keyboardSinkIndex")
+        step = -1 if current < 0 or current > target_position else 1
+        QTest.keyClick(view, Qt.Key.Key_Left if step < 0 else Qt.Key.Key_Right,
+                       Qt.KeyboardModifier.NoModifier)
+        h.wait(80)
+        guard += 1
+    return panel.property("keyboardSinkIndex") == target_position
 
-def stream_sink(index):
-    current = None
-    for line in pactl("list", "sink-inputs").splitlines():
-        if line.startswith("Sink Input #"):
-            current = int(line.split("#", 1)[1])
-        elif current == index and line.strip().startswith("Sink:"):
-            return int(line.split(":", 1)[1].strip())
-    return None
 
-def find_stream_index(app_name):
-    for block in pactl("list", "sink-inputs").split("\n\n"):
-        if f'application.name = "{app_name}"' in block:
-            return int(block.split("Sink Input #", 1)[1].split("\n", 1)[0])
-    return None
-
-mods = []
-streams = []
 try:
-    wait(1400)
-    mod = int(pactl("load-module", "module-null-sink", "sink_name=sr_undo_test",
-                    "rate=48000", "channels=2").strip())
-    mods.append(mod)
-    wait(400)
-    sink_a = sink_index("sr_undo_test")
-    app_name = "SoundRouteUndoTest"
-    p = subprocess.Popen(
-        ["pacat", "--playback", "--raw", "--device=sr_undo_test",
-         "--rate=48000", "--channels=2", "--format=float32le",
-         "--stream-name=Undo Test", "--client-name=Undo Test",
-         "--property=application.name=" + app_name,
-         "--property=application.process.binary=soundroutetest"],
-        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    streams.append(p)
-    wait(1000)
+    with h.AudioFixture() as audio:
+        h.wait(1400)
+        sink_a = audio.load_sink("sr_undo_a")
+        sink_b = audio.load_sink("sr_undo_b")
+        audio.start_stream("sr_undo_a", APP, "Undo Test")
+        h.wait(1000)
 
-    panel = view.rootObject().property("panelItem")
-    panel.forceActiveFocus()
-    wait(150)
-    print("SOURCE-COUNT", panel.property("sourceCount"), flush=True)
-    print("ACTIVE-FOCUS", panel.property("activeFocus"), flush=True)
+        panel = view.rootObject().property("panelItem")
+        panel.forceActiveFocus()
+        h.wait(150)
+        print("SOURCE-COUNT", panel.property("sourceCount"), flush=True)
+        print("ACTIVE-FOCUS", panel.property("activeFocus"), flush=True)
+        if panel.property("sourceCount") < 1:
+            print("SOURCE-MISSING-FAIL", flush=True)
+            sys.exit(9)
 
-    QTest.keyClick(view, Qt.Key.Key_1, Qt.KeyboardModifier.NoModifier)
-    wait(300)
-    print("SELECTED-BY-KEY", panel.property("selectedGroupKey"), flush=True)
-    if not panel.property("selectedGroupKey"):
-        print("KEYBOARD-SELECT-FAIL", flush=True)
-        sys.exit(2)
+        # Select our own app with a number key.  Other applications may be
+        # playing on the machine, so key 1 is not necessarily ours.
+        source_cards = [card for card in h.find_all(view, "StreamCard")
+                        if card.property("visible")]
+        our_position = next(i for i, card in enumerate(source_cards)
+                            if card.property("title") == APP)
+        if our_position > 8:
+            print("KEYBOARD-SELECT-POSITION-UNSUPPORTED-FAIL", our_position,
+                  flush=True)
+            sys.exit(13)
+        key = getattr(Qt.Key, f"Key_{our_position + 1}")
+        QTest.keyClick(view, key, Qt.KeyboardModifier.NoModifier)
+        h.wait(300)
+        print("SELECTED-BY-KEY", panel.property("selectedGroupKey"),
+              "title", panel.property("selectedTitle"), flush=True)
+        if not panel.property("selectedGroupKey"):
+            print("KEYBOARD-SELECT-FAIL", flush=True)
+            sys.exit(2)
+        if panel.property("selectedTitle") != APP:
+            print("KEYBOARD-SELECT-WRONG-APP-FAIL", flush=True)
+            sys.exit(14)
 
-    before = stream_sink(find_stream_index(app_name))
-    print("KEYBOARD-SINK-INDEX", panel.property("keyboardSinkIndex"), flush=True)
-    QTest.keyClick(view, Qt.Key.Key_Left, Qt.KeyboardModifier.NoModifier)
-    wait(150)
-    print("KEYBOARD-SINK-INDEX-AFTER", panel.property("keyboardSinkIndex"), flush=True)
-    QTest.keyClick(view, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier)
-    wait(600)
-    after = stream_sink(find_stream_index(app_name))
-    print("KEYBOARD-ROUTE", before, "->", after, flush=True)
-    if before == after:
-        print("KEYBOARD-ROUTE-FAIL", flush=True)
-        sys.exit(3)
-    if not panel.property("undoAvailable"):
-        print("UNDO-STACK-EMPTY", flush=True)
-        sys.exit(4)
+        before = h.stream_sink(h.find_stream_index(APP))
+        print("KEYBOARD-SINK-INDEX", panel.property("keyboardSinkIndex"), flush=True)
+        positions = sink_card_indexes()
+        if sink_b not in positions or sink_a not in positions:
+            print("NULL-SINK-CARD-MISSING-FAIL", positions, flush=True)
+            sys.exit(10)
+        if not move_highlight_to(panel, positions[sink_b]):
+            print("KEYBOARD-MOVE-FAIL", panel.property("keyboardSinkIndex"),
+                  positions[sink_b], flush=True)
+            sys.exit(11)
+        print("KEYBOARD-SINK-INDEX-AFTER", panel.property("keyboardSinkIndex"),
+              flush=True)
 
-    QTest.keyClick(view, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
-    wait(600)
-    restored = stream_sink(find_stream_index(app_name))
-    print("UNDO-RESTORED", restored, "expected", before, flush=True)
-    if restored != before:
-        print("UNDO-FAIL", flush=True)
-        sys.exit(5)
+        QTest.keyClick(view, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier)
+        h.wait(600)
+        after = h.stream_sink(h.find_stream_index(APP))
+        print("KEYBOARD-ROUTE", before, "->", after, "expected", sink_b, flush=True)
+        if before != sink_a or after != sink_b:
+            print("KEYBOARD-ROUTE-FAIL", flush=True)
+            sys.exit(3)
+        if not panel.property("undoAvailable"):
+            print("UNDO-STACK-EMPTY", flush=True)
+            sys.exit(4)
 
-    # Route again and use the toast's on-screen undo action.
-    panel.selectSourceIndex(0)
-    wait(200)
-    panel.moveKeyboardSink(-1)
-    wait(100)
-    panel.routeToKeyboardSink()
-    wait(600)
-    routed_again = stream_sink(find_stream_index(app_name))
-    if routed_again == before:
-        print("TOAST-UNDO-SETUP-FAIL", flush=True)
-        sys.exit(6)
-    undo_texts = []
-    for obj in walk(view.rootObject()):
-        try:
-            if obj.property("text") == "撤销" and obj.property("visible"):
-                undo_texts.append(obj)
-        except Exception:
-            pass
-    if not undo_texts:
-        print("TOAST-UNDO-NOT-FOUND", flush=True)
-        sys.exit(7)
-    from PyQt6.QtCore import QPoint, QPointF
-    label = undo_texts[0]
-    pt = label.mapToScene(QPointF(label.width() / 2, label.height() / 2))
-    QTest.mouseClick(view, Qt.MouseButton.LeftButton, Qt.KeyboardModifier.NoModifier,
-                     QPoint(int(round(pt.x())), int(round(pt.y()))))
-    wait(600)
-    toast_restored = stream_sink(find_stream_index(app_name))
-    print("TOAST-UNDO", routed_again, "->", toast_restored, "expected", before, flush=True)
-    if toast_restored != before:
-        print("TOAST-UNDO-FAIL", flush=True)
-        sys.exit(8)
+        QTest.keyClick(view, Qt.Key.Key_Z, Qt.KeyboardModifier.ControlModifier)
+        h.wait(600)
+        restored = h.stream_sink(h.find_stream_index(APP))
+        print("UNDO-RESTORED", restored, "expected", before, flush=True)
+        if restored != before:
+            print("UNDO-FAIL", flush=True)
+            sys.exit(5)
 
-    print("QML-ERRORS", ERRORS, flush=True)
+        # Route again, then use the toast's on-screen Undo action.
+        our_card = next(card for card in h.find_all(view, "StreamCard")
+                        if card.property("title") == APP
+                        and card.property("visible"))
+        panel.selectSource(our_card.property("stream"))
+        h.wait(200)
+        if not move_highlight_to(panel, positions[sink_b]):
+            print("TOAST-UNDO-SETUP-MOVE-FAIL", flush=True)
+            sys.exit(12)
+        panel.routeToKeyboardSink()
+        h.wait(600)
+        routed_again = h.stream_sink(h.find_stream_index(APP))
+        if routed_again == before:
+            print("TOAST-UNDO-SETUP-FAIL", flush=True)
+            sys.exit(6)
+
+        undo_labels = []
+        for item in h.walk(view.rootObject()):
+            try:
+                if (item.property("visible")
+                        and item.property("text") in ("Undo", "撤销")):
+                    undo_labels.append(item)
+            except Exception:
+                pass
+        if not undo_labels:
+            print("TOAST-UNDO-NOT-FOUND", flush=True)
+            sys.exit(7)
+        label = undo_labels[0]
+        QTest.mouseClick(view, Qt.MouseButton.LeftButton,
+                         Qt.KeyboardModifier.NoModifier, h.scene_center(label))
+        h.wait(600)
+        toast_restored = h.stream_sink(h.find_stream_index(APP))
+        print("TOAST-UNDO", routed_again, "->", toast_restored,
+              "expected", before, flush=True)
+        if toast_restored != before:
+            print("TOAST-UNDO-FAIL", flush=True)
+            sys.exit(8)
+
+    h.finish_qml()
     print("UNDO-KEYBOARD-PASS", flush=True)
 finally:
-    for p in streams:
-        if p.poll() is None:
-            p.terminate()
-            try:
-                p.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                p.kill()
-    wait(300)
-    for mod in mods:
-        try:
-            pactl("unload-module", str(mod))
-        except Exception as exc:
-            print("CLEANUP-FAIL", exc, file=sys.stderr)
-    print("CLEANED", flush=True)
+    h.wait(200)

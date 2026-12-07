@@ -1,0 +1,197 @@
+# SoundRoute (声渡) — Simplified Chinese translation.
+# The English msgids are the source strings used by the QML panel.
+msgid ""
+msgstr ""
+"Project-Id-Version: com.misakisata.soundroute 0.5.0\n"
+"Report-Msgid-Bugs-To: https://github.com/\n"
+"PO-Revision-Date: 2026-12-07 00:00+0800\n"
+"Last-Translator: SoundRoute contributors\n"
+"Language-Team: Chinese (Simplified)\n"
+"Language: zh_CN\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "Not routed"
+msgstr "未接入"
+
+msgid "Undid the route for “%1”"
+msgstr "已撤销「%1」的路由"
+
+msgid "Select an app module first"
+msgstr "请先选择应用模块"
+
+msgid "Pick an output with ←/→ first"
+msgstr "请先用 ←/→ 选择输出"
+
+msgid "Select an app on the left, then an output"
+msgstr "请先点击左侧的应用模块，再选择输出模块"
+
+msgid "Routed “%1” (%2 streams) to %3"
+msgstr "已将「%1」（%2 路音频）接入 %3"
+
+msgid "Routed “%1” to %2"
+msgstr "已将「%1」接入 %2"
+
+msgid "SoundRoute"
+msgstr "声渡"
+
+msgid "SOUNDROUTE / SYSTEM AUDIO"
+msgstr "SOUNDROUTE  /  SYSTEM AUDIO"
+
+msgid "PIPEWIRE · LIVE"
+msgstr "PIPEWIRE · LIVE"
+
+msgid "PULSEAUDIO · LIVE"
+msgstr "PULSEAUDIO · LIVE"
+
+msgid "WAITING FOR AUDIO"
+msgstr "WAITING FOR AUDIO"
+
+msgid "Audio Routes"
+msgstr "音频路线"
+
+msgid "Every sound, to the right output."
+msgstr "让每一路声音，抵达正确的输出。"
+
+msgid "Apps"
+msgstr "应用模块"
+
+msgid "Outputs"
+msgstr "输出模块"
+
+msgid "DIRECT ROUTES · LIVE"
+msgstr "模块直连 · 实时"
+
+msgid "Nothing playing"
+msgstr "暂无播放中的音频"
+
+msgid "Syncing audio graph…"
+msgstr "正在同步音频图…"
+
+msgid "Play any audio and its app appears here"
+msgstr "播放任意音频，应用会自动出现在这里"
+
+msgid "Set “%1” as the default output"
+msgstr "已将「%1」设为默认输出"
+
+msgid "No output devices"
+msgstr "未发现输出设备"
+
+msgid "Connect an output device in System Settings"
+msgstr "请先在系统设置中连接音频输出设备"
+
+msgid "Undo"
+msgstr "撤销"
+
+msgid "Selected “%1” · click an output on the right"
+msgstr "已选择「%1」 · 点击右侧设备模块完成接入"
+
+msgid "Pick an app, then an output · all its streams move together"
+msgstr "选择应用模块，再点击输出模块 · 应用全部音频流一起切换"
+
+msgid "←→ pick output · Enter route"
+msgstr "←→ 选输出 · Enter 接入"
+
+msgid "Ctrl+Z undo"
+msgstr "Ctrl+Z 撤销"
+
+msgid "Auto sync"
+msgstr "自动同步"
+
+msgid "Application audio"
+msgstr "应用音频"
+
+msgid "No output"
+msgstr "未发现输出"
+
+msgid "Built-in audio"
+msgstr "内建音频"
+
+msgid "Output device"
+msgstr "输出设备"
+
+msgid "Virtual link"
+msgstr "虚拟链路"
+
+msgid "Audio device"
+msgstr "音频设备"
+
+msgid "%1 · %2 streams"
+msgstr "%1 · %2 路接入"
+
+msgid "%1 · 1 stream"
+msgstr "%1 · 1 路接入"
+
+msgid "Running"
+msgstr "传输中"
+
+msgid "Ready"
+msgstr "就绪"
+
+msgid "Idle"
+msgstr "待机"
+
+msgid "%1 · %2"
+msgstr "%1 · %2"
+
+msgid ", volume %1%"
+msgstr "，音量 %1%"
+
+msgid ", current default output"
+msgstr "，当前默认输出"
+
+msgid "Connect"
+msgstr "接入"
+
+msgid "Default"
+msgstr "默认"
+
+msgid "Unmute"
+msgstr "取消静音"
+
+msgid "Mute"
+msgstr "静音"
+
+msgid "Output volume"
+msgstr "输出音量"
+
+msgid "Muted"
+msgstr "静音"
+
+msgid "Current default"
+msgstr "当前默认输出"
+
+msgid "Set as default output"
+msgstr "设为默认输出"
+
+msgid ", %1 streams"
+msgstr "，共 %1 路音频"
+
+msgid ", output to %1"
+msgstr "，输出到 %1"
+
+msgid " · %1 streams"
+msgstr " · %1 路"
+
+msgid "Volume"
+msgstr "音量"
+
+msgid "SoundRoute · Audio routing"
+msgstr "声渡 · 音频路由"
+
+msgid "Default output: %1 · %2%"
+msgstr "默认输出：%1 · %2%"
+
+msgid "No audio output device"
+msgstr "未发现音频输出设备"
+
+msgid "%1 streams · %2 output devices"
+msgstr "%1 路音频流 · %2 个输出设备"
+
+msgid "SoundRoute audio routing, default output volume %1%"
+msgstr "声渡音频路由，默认输出音量 %1%"
+
+msgid "SoundRoute audio routing"
+msgstr "声渡音频路由"

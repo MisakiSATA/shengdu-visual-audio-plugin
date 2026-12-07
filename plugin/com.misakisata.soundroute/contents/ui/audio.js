@@ -1,5 +1,10 @@
 .pragma library
 
+// This file only derives structural data (identity keys, names, icons,
+// numbers).  It must never return user-visible sentences: all UI copy lives in
+// the QML layer where i18nd() is available.  A .pragma library has no access
+// to the QML translation context.
+
 var GENERIC_APP_NAMES = [
     "chromium", "google chrome", "chrome", "firefox", "mozilla firefox",
     "webrtc voiceengine", "alsa plug-in", "libcanberra", "sdlaudio",
@@ -73,24 +78,46 @@ function streamBinary(stream) {
     return property(stream, "application.process.binary");
 }
 
-function streamTitle(stream) {
-    var app = streamAppName(stream);
-    var binary = streamBinary(stream);
-    if (isGenericApp(app) && binary) {
-        return prettyBinary(binary) || app || "应用音频";
-    }
-    return app || prettyBinary(binary) || property(stream, "node.name") || "应用音频";
+// Persisted route targets are keyed by this value alone.  It is derived from
+// identity metadata (never from the display title), so renaming an app or
+// upgrading its binary does not orphan the saved target, and two binaries that
+// happen to share a generic application name can never collapse into one card.
+function normalizeIdentity(value) {
+    return String(value === undefined || value === null ? "" : value)
+        .trim()
+        .toLowerCase()
+        .replace(/\.bin$/, "")
+        .replace(/\.exe$/, "")
+        .trim();
 }
 
 function streamGroupKey(stream) {
     if (!stream) {
         return "";
     }
-    var identity = streamBinary(stream).toLowerCase();
+    var identity = normalizeIdentity(streamBinary(stream));
     if (!identity) {
-        identity = streamAppName(stream).toLowerCase();
+        identity = normalizeIdentity(streamAppName(stream));
     }
-    return streamTitle(stream).toLowerCase() + "|" + identity;
+    if (!identity) {
+        identity = normalizeIdentity(property(stream, "node.name"));
+    }
+    if (!identity) {
+        // Last resort for anonymous streams: keep them separate instead of
+        // merging unrelated playback into one card.
+        var streamIndex = Number(stream.index);
+        identity = isFinite(streamIndex) ? "stream:" + streamIndex : "";
+    }
+    return identity;
+}
+
+function streamTitle(stream) {
+    var app = streamAppName(stream);
+    var binary = streamBinary(stream);
+    if (isGenericApp(app) && binary) {
+        return prettyBinary(binary) || app;
+    }
+    return app || prettyBinary(binary) || property(stream, "node.name");
 }
 
 function streamOrigin(stream) {
@@ -104,7 +131,7 @@ function streamOrigin(stream) {
     if (pretty && pretty.toLowerCase() !== title.toLowerCase()) {
         return pretty;
     }
-    return property(stream, "media.name") || "应用音频";
+    return property(stream, "media.name");
 }
 
 function appIconName(stream) {
@@ -123,26 +150,23 @@ function appIconName(stream) {
     return property(stream, "node.name").toLowerCase();
 }
 
-function monogram(text) {
-    var value = String(text || "").trim();
-    for (var i = 0; i < value.length; i++) {
-        var c = value.charAt(i);
-        if (c.trim().length > 0) {
-            return c.toUpperCase();
-        }
+function sinkIsBuiltin(sink) {
+    if (!sink) {
+        return false;
     }
-    return "♪";
+    return /^Built-in Audio/i.test(String(sink.description || sink.name || ""));
 }
 
-function sinkTitle(sink) {
+// Cleaned device description without any locale-dependent words.  The QML
+// layer maps the built-in marker and empty results through i18nd().
+function sinkDescription(sink) {
     if (!sink) {
-        return "未发现输出";
+        return "";
     }
-    var description = String(sink.description || sink.name || "输出设备");
-    if (sink.virtualDevice) {
-        if (description.toLowerCase().indexOf("easy effects") >= 0) {
-            return "Easy Effects";
-        }
+    var description = String(sink.description || sink.name || "");
+    if (sink.virtualDevice
+            && description.toLowerCase().indexOf("easy effects") >= 0) {
+        return "Easy Effects";
     }
     description = description
         .replace(/\s+Digital Stereo \(IEC958\)$/i, "")
@@ -151,33 +175,13 @@ function sinkTitle(sink) {
         .replace(/\s+Digital Stereo$/i, "")
         .replace(/\s+Stereo$/i, "")
         .trim();
-    if (/^Built-in Audio/i.test(description)) {
-        return "内建音频";
-    }
     if (description.length > 24) {
         var shortName = description.replace(/\s*\([^)]*\)/g, "").trim();
         if (shortName.length >= 3) {
             description = shortName;
         }
     }
-    return description || "输出设备";
-}
-
-function sinkDetail(sink, streamCount) {
-    if (!sink) {
-        return "";
-    }
-    var state = "待机";
-    if (sink.state === 1) {
-        state = "传输中";
-    } else if (sink.state === 2) {
-        state = "就绪";
-    }
-    var kind = sink.virtualDevice ? "虚拟链路" : "音频设备";
-    if (streamCount !== undefined && streamCount > 0) {
-        return kind + " · " + streamCount + " 路接入";
-    }
-    return kind + " · " + state;
+    return description;
 }
 
 function sinkIconName(sink) {
@@ -221,14 +225,4 @@ function volumeIcon(volume, muted) {
 
 function clampVolume(value) {
     return Math.max(0, Math.min(65536, Math.round(value)));
-}
-
-function routeCountForStreams(streamCards, sinkIndex) {
-    var count = 0;
-    for (var i = 0; i < streamCards.length; i++) {
-        if (streamCards[i] && Number(streamCards[i].deviceIndex) === Number(sinkIndex)) {
-            count++;
-        }
-    }
-    return count;
 }

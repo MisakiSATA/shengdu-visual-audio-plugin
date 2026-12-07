@@ -4,8 +4,8 @@
         "Id": "com.misakisata.soundroute",
         "Name": "声渡音频路由",
         "Name[en]": "SoundRoute",
-        "Description": "图形化应用音频路由；同一应用的多路音频合并展示、整组切换并记住输出",
-        "Description[en]": "Visual app audio routing; grouped streams switch together and remember their output",
+        "Description": "图形化应用级音频路由：同一应用的多路音频合并为一张卡片、整组一键切换，并记住每个应用的输出设备",
+        "Description[en]": "Graphical app-level audio routing: merge an app's streams into one card, switch the whole group at once, and remember each app's output device",
         "Icon": "audio-volume-high",
         "Category": "Multimedia",
         "Authors": [
@@ -14,7 +14,8 @@
             }
         ],
         "License": "MIT",
-        "Version": "0.4.0"
+        "Version": "0.5.0",
+        "BugReportUrl": "https://github.com/MisakiSATA/shengdu-visual-audio-plugin"
     },
     "X-Plasma-API-Minimum-Version": "6.0",
     "X-Plasma-NotificationArea": "true",

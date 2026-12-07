@@ -50,7 +50,7 @@ Item {
         radius: width / 2
         anchors.verticalCenter: parent.verticalCenter
         x: Math.max(0, Math.min(parent.width - width, control.shownValue * parent.width - width / 2))
-        color: control.muted ? control.knobColor : control.knobColor
+        color: control.knobColor
         border.width: 1
         border.color: Qt.rgba(0, 0, 0, 0.18)
 

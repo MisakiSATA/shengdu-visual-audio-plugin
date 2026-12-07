@@ -42,9 +42,13 @@ Item {
     implicitHeight: 86
     opacity: active ? 1.0 : 0.68
     Accessible.name: title
-                     + (streamCount > 1 ? "，共 " + streamCount + " 路音频" : "")
-                     + (routeTitle.length > 0 ? "，输出到 " + routeTitle : "")
-                     + "，音量 " + percent + "%"
+                     + (streamCount > 1
+                        ? i18nd("plasma_applet_com.misakisata.soundroute", ", %1 streams", streamCount)
+                        : "")
+                     + (routeTitle.length > 0
+                        ? i18nd("plasma_applet_com.misakisata.soundroute", ", output to %1", routeTitle)
+                        : "")
+                     + i18nd("plasma_applet_com.misakisata.soundroute", ", volume %1%", percent)
     Accessible.role: Accessible.Button
 
     Behavior on opacity {
@@ -152,7 +156,8 @@ Item {
         text: {
             var base = card.origin;
             if (card.streamCount > 1) {
-                base += " · " + card.streamCount + " 路";
+                base += i18nd("plasma_applet_com.misakisata.soundroute",
+                              " · %1 streams", card.streamCount);
             }
             return card.routeTitle.length > 0 ? base + "  →  " + card.routeTitle : base;
         }
@@ -181,7 +186,9 @@ Item {
         height: 26
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        Accessible.name: card.muted ? "取消静音" : "静音"
+        Accessible.name: card.muted
+                         ? i18nd("plasma_applet_com.misakisata.soundroute", "Unmute")
+                         : i18nd("plasma_applet_com.misakisata.soundroute", "Mute")
         onClicked: card.muteClicked()
 
         Rectangle {
@@ -218,7 +225,7 @@ Item {
         trackColor: Qt.rgba(card.srPalette.foreground.r, card.srPalette.foreground.g,
                             card.srPalette.foreground.b, 0.16)
         knobColor: card.srPalette.foreground
-        Accessible.name: "音量"
+        Accessible.name: i18nd("plasma_applet_com.misakisata.soundroute", "Volume")
         onMoved: function(value) { card.volumeMoved(value); }
     }
 
@@ -228,7 +235,9 @@ Item {
         anchors.rightMargin: 14
         anchors.verticalCenter: muteArea.verticalCenter
         width: 36
-        text: card.muted ? "静音" : card.percent + "%"
+        text: card.muted
+              ? i18nd("plasma_applet_com.misakisata.soundroute", "Muted")
+              : card.percent + "%"
         horizontalAlignment: Text.AlignRight
         color: card.muted ? card.srPalette.accent : card.srPalette.muted
         font.pixelSize: 9

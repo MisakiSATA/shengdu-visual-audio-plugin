@@ -17,22 +17,28 @@ PlasmoidItem {
     Plasmoid.icon: defaultSink
                    ? Audio.volumeIcon(defaultSink.volume, defaultSink.muted)
                    : "audio-volume-muted-symbolic"
-    toolTipMainText: "声渡 · 音频路由"
+    toolTipMainText: i18nd("plasma_applet_com.misakisata.soundroute", "SoundRoute · Audio routing")
     toolTipTextFormat: Text.PlainText
     toolTipSubText: {
         var sink = Server.defaultSink;
         var lines = [];
         if (sink) {
-            lines.push("默认输出：" + Audio.sinkTitle(sink)
-                       + " · " + Audio.volumePercent(sink.volume) + "%");
+            lines.push(i18nd("plasma_applet_com.misakisata.soundroute",
+                             "Default output: %1 · %2%",
+                             strings.sinkTitle(sink),
+                             Audio.volumePercent(sink.volume)));
         } else {
-            lines.push("未发现音频输出设备");
+            lines.push(i18nd("plasma_applet_com.misakisata.soundroute", "No audio output device"));
         }
-        lines.push(audioInputModel.count + " 路音频流 · " + audioSinkModel.count + " 个输出设备");
+        lines.push(i18nd("plasma_applet_com.misakisata.soundroute",
+                         "%1 streams · %2 output devices",
+                         audioInputModel.count, audioSinkModel.count));
         return lines.join("\n");
     }
 
     preferredRepresentation: compactRepresentation
+
+    SRStrings { id: strings }
 
     SinkModel { id: audioSinkModel }
     SinkInputModel { id: audioInputModel }
@@ -53,9 +59,10 @@ PlasmoidItem {
         cursorShape: Qt.PointingHandCursor
 
         Accessible.name: root.defaultSink
-                         ? "声渡音频路由，默认输出音量 "
-                           + Audio.volumePercent(root.defaultSink.volume) + "%"
-                         : "声渡音频路由"
+                         ? i18nd("plasma_applet_com.misakisata.soundroute",
+                                 "SoundRoute audio routing, default output volume %1%",
+                                 Audio.volumePercent(root.defaultSink.volume))
+                         : i18nd("plasma_applet_com.misakisata.soundroute", "SoundRoute audio routing")
         Accessible.role: Accessible.Button
 
         onClicked: function(mouse) {

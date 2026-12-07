@@ -58,9 +58,15 @@ Item {
     property var groupCache: ({})
     property var routeCounts: ({})
 
+    // Streams that already had their application's saved target applied once.
+    // Keeping object identity (not indexes) means a freed and reused stream
+    // index is correctly treated as a brand new stream.
+    property var routedStreams: []
+
     signal closeRequested()
 
     SRPalette { id: palette }
+    SRStrings { id: strings }
 
     ListModel { id: sourceGroups }
 
@@ -82,9 +88,27 @@ Item {
             return;
         }
         try {
-            var saved = JSON.parse(root.appletConfig.routeTargets || "{}");
-            if (saved && typeof saved === "object") {
-                root.groupTargets = saved;
+            var parsed = JSON.parse(root.appletConfig.routeTargets || "{}");
+            var saved = {};
+            var droppedLegacy = false;
+            if (parsed && typeof parsed === "object") {
+                for (var key in parsed) {
+                    // Older releases stored "display title|binary".  Those
+                    // keys can never match the identity keys used now, so they
+                    // are ignored (and dropped) instead of resurrecting a
+                    // wrong route or crashing the panel.
+                    if (key.indexOf("|") >= 0) {
+                        droppedLegacy = true;
+                        continue;
+                    }
+                    if (key.length > 0) {
+                        saved[key] = parsed[key];
+                    }
+                }
+            }
+            root.groupTargets = saved;
+            if (droppedLegacy) {
+                root.saveRouteTargets();
             }
         } catch (error) {
             root.groupTargets = ({});
@@ -170,22 +194,40 @@ Item {
             groups[key].push(stream);
         }
 
-        // Apply the last route chosen for each application to every stream of
-        // that application, including streams created after the route change.
+        // A saved target is a default for *new* streams of an application,
+        // applied exactly once when the stream first appears.  It must never
+        // be re-applied on every structural refresh: doing so would undo
+        // routing changes the user made in pavucontrol or System Settings.
+        var applied = [];
         for (var g = 0; g < keys.length; ++g) {
             var groupKey = keys[g];
-            var targetSink = root.sinkCardForTarget(root.groupTargets[groupKey]);
-            if (!targetSink) {
-                continue;
-            }
-            var target = Number(targetSink.sinkIndex);
             var members = groups[groupKey];
             for (var m = 0; m < members.length; ++m) {
-                if (Number(members[m].deviceIndex) !== target) {
-                    members[m].deviceIndex = target;
+                var member = members[m];
+                if (root.routedStreams.indexOf(member) >= 0) {
+                    applied.push(member);
+                    continue;
                 }
+                if (root.groupTargets[groupKey] === undefined) {
+                    applied.push(member);
+                    continue;
+                }
+                var targetSink = root.sinkCardForTarget(root.groupTargets[groupKey]);
+                if (!targetSink) {
+                    // The saved device is absent right now.  The stream still
+                    // counts as "already seen": retrying later could override
+                    // a route the user changed in the meantime.
+                    applied.push(member);
+                    continue;
+                }
+                var target = Number(targetSink.sinkIndex);
+                if (Number(member.deviceIndex) !== target) {
+                    member.deviceIndex = target;
+                }
+                applied.push(member);
             }
         }
+        root.routedStreams = applied;
 
         var cache = ({});
         var counts = ({});
@@ -204,9 +246,9 @@ Item {
                 active: false,
                 muted: true,
                 volume: 0,
-                routeTitle: "未接入",
-                title: Audio.streamTitle(primary),
-                origin: Audio.streamOrigin(primary),
+                routeTitle: i18nd("plasma_applet_com.misakisata.soundroute", "Not routed"),
+                title: strings.appTitle(primary),
+                origin: strings.appOrigin(primary),
                 iconName: Audio.appIconName(primary)
             };
             var totalVolume = 0;
@@ -332,7 +374,7 @@ Item {
         }
         root.selectedGroupKey = key;
         root.selectedStream = stream;
-        root.selectedTitle = Audio.streamTitle(stream);
+        root.selectedTitle = strings.appTitle(stream);
         root.keyboardSinkIndex = root.sinkRepeaterIndexForDevice(Number(stream.deviceIndex));
         root.toastVisible = false;
         root.scheduleEdges();
@@ -378,7 +420,19 @@ Item {
                 return i;
             }
         }
-        return 0;
+        // No such output (unplugged, or a stream on a hidden device).  There is
+        // deliberately no fallback to index 0: Enter must never route audio to
+        // the first card by accident.
+        return -1;
+    }
+
+    function markStreamRouted(stream) {
+        if (!stream || root.routedStreams.indexOf(stream) >= 0) {
+            return;
+        }
+        var next = root.routedStreams.slice();
+        next.push(stream);
+        root.routedStreams = next;
     }
 
     function pushUndo(snapshot) {
@@ -414,7 +468,8 @@ Item {
         }
         root.saveRouteTargets();
         root.dataRevision++;
-        root.showToast("已撤销「" + snapshot.title + "」的路由");
+        root.showToast(i18nd("plasma_applet_com.misakisata.soundroute",
+                             "Undid the route for “%1”", snapshot.title));
         root.scheduleGroupRefresh();
         root.scheduleEdges();
     }
@@ -455,14 +510,22 @@ Item {
         if (root.selectedGroupKey === "" || sinkRepeater.count === 0) {
             return;
         }
-        var next = Math.max(0, Math.min(sinkRepeater.count - 1,
-                                       root.keyboardSinkIndex + delta));
+        var current = root.keyboardSinkIndex;
+        if (current < 0) {
+            current = delta > 0 ? -1 : sinkRepeater.count;
+        }
+        var next = Math.max(0, Math.min(sinkRepeater.count - 1, current + delta));
         root.keyboardSinkIndex = next;
         root.scheduleEdges();
     }
 
     function routeToKeyboardSink() {
-        if (root.selectedGroupKey === "" || root.keyboardSinkIndex < 0) {
+        if (root.selectedGroupKey === "") {
+            root.showToast(i18nd("plasma_applet_com.misakisata.soundroute", "Select an app module first"));
+            return;
+        }
+        if (root.keyboardSinkIndex < 0 || root.keyboardSinkIndex >= sinkRepeater.count) {
+            root.showToast(i18nd("plasma_applet_com.misakisata.soundroute", "Pick an output with ←/→ first"));
             return;
         }
         var item = sinkRepeater.itemAt(root.keyboardSinkIndex);
@@ -473,7 +536,7 @@ Item {
 
     function routeToSinkIndex(index) {
         if (root.selectedGroupKey === "") {
-            root.showToast("请先选择应用模块");
+            root.showToast(i18nd("plasma_applet_com.misakisata.soundroute", "Select an app module first"));
             return;
         }
         if (index < 0 || index >= sinkRepeater.count) {
@@ -499,14 +562,15 @@ Item {
 
     function routeSelectedTo(sinkObject) {
         if (!root.selectedStream || root.selectedGroupKey === "") {
-            root.showToast("请先点击左侧的应用模块，再选择输出模块");
+            root.showToast(i18nd("plasma_applet_com.misakisata.soundroute",
+                                 "Select an app on the left, then an output"));
             return;
         }
         if (!sinkObject) {
             return;
         }
         var targetIndex = Number(sinkObject.index);
-        var targetTitle = Audio.sinkTitle(sinkObject);
+        var targetTitle = strings.sinkTitle(sinkObject);
         var entry = root.groupCache[root.selectedGroupKey];
         if (!entry || entry.streams.length === 0) {
             root.clearSelection();
@@ -527,6 +591,7 @@ Item {
         }
         for (var j = 0; j < members.length; ++j) {
             members[j].deviceIndex = targetIndex;
+            root.markStreamRouted(members[j]);
         }
         root.groupTargets[root.selectedGroupKey] = {
             index: targetIndex,
@@ -538,9 +603,13 @@ Item {
         var streamCount = members.length;
         root.clearSelection();
         root.dataRevision++;
-        root.showToast("已将「" + sourceTitle + "」"
-                       + (streamCount > 1 ? "（" + streamCount + " 路音频）" : "")
-                       + "接入 " + targetTitle);
+        root.showToast(streamCount > 1
+                       ? i18nd("plasma_applet_com.misakisata.soundroute",
+                               "Routed “%1” (%2 streams) to %3",
+                               sourceTitle, streamCount, targetTitle)
+                       : i18nd("plasma_applet_com.misakisata.soundroute",
+                               "Routed “%1” to %2",
+                               sourceTitle, targetTitle));
         root.scheduleGroupRefresh();
         root.scheduleEdges();
     }
@@ -708,7 +777,10 @@ Item {
             root.moveKeyboardSink(-1);
         } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
             root.routeToKeyboardSink();
-        } else if (event.key === Qt.Key_M) {
+        } else if (event.key === Qt.Key_M
+                   && (event.modifiers & (Qt.ControlModifier
+                                         | Qt.AltModifier
+                                         | Qt.MetaModifier)) === 0) {
             root.toggleSelectedMute();
         } else {
             handled = false;
@@ -819,7 +891,7 @@ Item {
             anchors.leftMargin: 12
             anchors.top: parent.top
             anchors.topMargin: 1
-            text: "声渡"
+            text: i18nd("plasma_applet_com.misakisata.soundroute", "SoundRoute")
             color: palette.foreground
             font.pixelSize: 18
             font.weight: Font.DemiBold
@@ -829,7 +901,7 @@ Item {
             anchors.left: brandName.left
             anchors.top: brandName.bottom
             anchors.topMargin: 1
-            text: "SOUNDROUTE  /  SYSTEM AUDIO"
+            text: i18nd("plasma_applet_com.misakisata.soundroute", "SOUNDROUTE / SYSTEM AUDIO")
             color: palette.dim
             font.pixelSize: 8
             font.family: "monospace"
@@ -864,8 +936,10 @@ Item {
                 anchors.leftMargin: 7
                 anchors.verticalCenter: parent.verticalCenter
                 text: root.sinkCount > 0
-                      ? (root.pipewire ? "PIPEWIRE · LIVE" : "PULSEAUDIO · LIVE")
-                      : "WAITING FOR AUDIO"
+                      ? (root.pipewire
+                         ? i18nd("plasma_applet_com.misakisata.soundroute", "PIPEWIRE · LIVE")
+                         : i18nd("plasma_applet_com.misakisata.soundroute", "PULSEAUDIO · LIVE"))
+                      : i18nd("plasma_applet_com.misakisata.soundroute", "WAITING FOR AUDIO")
                 color: palette.muted
                 font.pixelSize: 8
                 font.family: "monospace"
@@ -888,7 +962,7 @@ Item {
             anchors.left: parent.left
             anchors.bottom: parent.verticalCenter
             anchors.bottomMargin: -3
-            text: "音频路线"
+            text: i18nd("plasma_applet_com.misakisata.soundroute", "Audio Routes")
             color: palette.foreground
             font.pixelSize: 24
             font.weight: Font.DemiBold
@@ -898,7 +972,7 @@ Item {
             anchors.left: pageTitle.left
             anchors.top: parent.verticalCenter
             anchors.topMargin: 6
-            text: "让每一路声音，抵达正确的输出。"
+            text: i18nd("plasma_applet_com.misakisata.soundroute", "Every sound, to the right output.")
             color: palette.muted
             font.pixelSize: 10
         }
@@ -919,7 +993,7 @@ Item {
                     width: 34
                 }
                 Text {
-                    text: "应用模块"
+                    text: i18nd("plasma_applet_com.misakisata.soundroute", "Apps")
                     color: palette.dim
                     font.pixelSize: 8
                     horizontalAlignment: Text.AlignRight
@@ -945,7 +1019,7 @@ Item {
                     width: 34
                 }
                 Text {
-                    text: "输出模块"
+                    text: i18nd("plasma_applet_com.misakisata.soundroute", "Outputs")
                     color: palette.dim
                     font.pixelSize: 8
                     horizontalAlignment: Text.AlignRight
@@ -1046,7 +1120,7 @@ Item {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "应用模块"
+                    text: i18nd("plasma_applet_com.misakisata.soundroute", "Apps")
                     color: palette.foreground
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
@@ -1104,7 +1178,7 @@ Item {
 
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "输出模块"
+                    text: i18nd("plasma_applet_com.misakisata.soundroute", "Outputs")
                     color: palette.foreground
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
@@ -1147,7 +1221,7 @@ Item {
 
             Text {
                 anchors.verticalCenter: parent.verticalCenter
-                text: "模块直连 · 实时"
+                text: i18nd("plasma_applet_com.misakisata.soundroute", "DIRECT ROUTES · LIVE")
                 color: palette.dim
                 font.pixelSize: 8
                 font.family: "monospace"
@@ -1409,7 +1483,9 @@ Item {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 62
-                    text: root.modelsSettled ? "暂无播放中的音频" : "正在同步音频图…"
+                    text: root.modelsSettled
+                          ? i18nd("plasma_applet_com.misakisata.soundroute", "Nothing playing")
+                          : i18nd("plasma_applet_com.misakisata.soundroute", "Syncing audio graph…")
                     color: palette.muted
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
@@ -1421,7 +1497,8 @@ Item {
                     width: parent.width - 28
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: "播放任意音频，应用会自动出现在这里"
+                    text: i18nd("plasma_applet_com.misakisata.soundroute",
+                                "Play any audio and its app appears here")
                     color: palette.dim
                     font.pixelSize: 9
                 }
@@ -1451,10 +1528,11 @@ Item {
                     srPalette: root.themePalette
                     sink: model.PulseObject
                     sinkIndex: model.Index
-                    title: Audio.sinkTitle(model.PulseObject)
+                    title: strings.sinkTitle(model.PulseObject)
                     detail: {
                         root.dataRevision;
-                        return Audio.sinkDetail(model.PulseObject, root.routeCountFor(model.Index));
+                        return strings.sinkDetail(model.PulseObject,
+                                                  root.routeCountFor(model.Index));
                     }
                     iconName: Audio.sinkIconName(model.PulseObject)
                     volumeValue: Audio.volumeFraction(model.Volume)
@@ -1478,7 +1556,9 @@ Item {
                     onDefaultClicked: {
                         model.PulseObject.default = true;
                         root.dataRevision++;
-                        root.showToast("已将「" + Audio.sinkTitle(model.PulseObject) + "」设为默认输出");
+                        root.showToast(i18nd("plasma_applet_com.misakisata.soundroute",
+                                             "Set “%1” as the default output",
+                                             strings.sinkTitle(model.PulseObject)));
                         root.scheduleEdges();
                     }
                 }
@@ -1524,7 +1604,9 @@ Item {
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
                     y: 62
-                    text: root.modelsSettled ? "未发现输出设备" : "正在同步音频图…"
+                    text: root.modelsSettled
+                          ? i18nd("plasma_applet_com.misakisata.soundroute", "No output devices")
+                          : i18nd("plasma_applet_com.misakisata.soundroute", "Syncing audio graph…")
                     color: palette.muted
                     font.pixelSize: 12
                     font.weight: Font.DemiBold
@@ -1536,7 +1618,8 @@ Item {
                     width: parent.width - 28
                     horizontalAlignment: Text.AlignHCenter
                     wrapMode: Text.WordWrap
-                    text: "请先在系统设置中连接音频输出设备"
+                    text: i18nd("plasma_applet_com.misakisata.soundroute",
+                                "Connect an output device in System Settings")
                     color: palette.dim
                     font.pixelSize: 9
                 }
@@ -1638,7 +1721,7 @@ Item {
                     id: undoLabel
                     anchors.verticalCenter: parent.verticalCenter
                     visible: root.undoAvailable
-                    text: "撤销"
+                    text: i18nd("plasma_applet_com.misakisata.soundroute", "Undo")
                     color: palette.accent
                     font.pixelSize: 10
                     font.weight: Font.DemiBold
@@ -1670,8 +1753,11 @@ Item {
                 width: parent.width - 120
                 elide: Text.ElideRight
                 text: root.selectedStream !== null
-                      ? "已选择「" + root.selectedTitle + "」 · 点击右侧设备模块完成接入"
-                      : "选择应用模块，再点击输出模块 · 应用全部音频流一起切换"
+                      ? i18nd("plasma_applet_com.misakisata.soundroute",
+                              "Selected “%1” · click an output on the right",
+                              root.selectedTitle)
+                      : i18nd("plasma_applet_com.misakisata.soundroute",
+                              "Pick an app, then an output · all its streams move together")
                 color: root.selectedStream !== null ? palette.accent : palette.dim
                 font.pixelSize: 9
             }
@@ -1692,8 +1778,11 @@ Item {
                 Text {
                     anchors.verticalCenter: parent.verticalCenter
                     text: root.selectedStream !== null
-                          ? "←→ 选输出 · Enter 接入"
-                          : (root.undoAvailable ? "Ctrl+Z 撤销" : "自动同步")
+                          ? i18nd("plasma_applet_com.misakisata.soundroute",
+                                  "←→ pick output · Enter route")
+                          : (root.undoAvailable
+                             ? i18nd("plasma_applet_com.misakisata.soundroute", "Ctrl+Z undo")
+                             : i18nd("plasma_applet_com.misakisata.soundroute", "Auto sync"))
                     color: palette.dim
                     font.pixelSize: 8
                     font.family: "monospace"

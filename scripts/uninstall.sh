@@ -1,12 +1,24 @@
 #!/usr/bin/env bash
-set -euo pipefail
+# Remove the SoundRoute applet for the current user.
+# This script never restarts plasmashell; it only prints a hint.
+set -uo pipefail
 
 ID="com.misakisata.soundroute"
-if kpackagetool6 --type Plasma/Applet --remove "$ID"; then
-    echo "已卸载 声渡音频路由。"
-else
-    echo "未安装 声渡音频路由，或卸载失败。"
+
+if ! command -v kpackagetool6 >/dev/null 2>&1; then
+    echo "kpackagetool6 was not found. Install the 'kpackage' package first." >&2
+    exit 1
 fi
 
-# Plasma 会缓存已加载的 QML；重载一次可立即生效。
-echo "如面板仍显示旧组件，可执行：systemctl --user restart plasma-plasmashell.service"
+if kpackagetool6 --type Plasma/Applet --remove "$ID"; then
+    echo "Removed SoundRoute (${ID})."
+else
+    echo "SoundRoute (${ID}) is not installed, or removal failed."
+fi
+
+cat <<'TIP'
+
+If a panel or the system tray still shows the applet, remove it from the
+panel edit mode and restart Plasma yourself (this script never does):
+  systemctl --user restart plasma-plasmashell.service
+TIP

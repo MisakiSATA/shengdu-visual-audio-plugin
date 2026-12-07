@@ -38,13 +38,21 @@ Item {
     readonly property bool hovered: hoverHandler.hovered
     readonly property real percent: Math.round(volumeValue * 100)
     readonly property int state: sink ? sink.state : 3
-    readonly property string stateText: state === 1 ? "传输中" : (state === 2 ? "就绪" : "待机")
+    readonly property string stateText: state === 1
+                                        ? i18nd("plasma_applet_com.misakisata.soundroute", "Running")
+                                        : (state === 2
+                                           ? i18nd("plasma_applet_com.misakisata.soundroute", "Ready")
+                                           : i18nd("plasma_applet_com.misakisata.soundroute", "Idle"))
     readonly property color stateColor: state === 1 ? srPalette.green
                                           : (state === 2 ? srPalette.amber : srPalette.dim)
 
     width: parent ? parent.width : 280
     implicitHeight: 86
-    Accessible.name: title + "，音量 " + percent + "%" + (isDefault ? "，当前默认输出" : "")
+    Accessible.name: title
+                     + i18nd("plasma_applet_com.misakisata.soundroute", ", volume %1%", percent)
+                     + (isDefault
+                        ? i18nd("plasma_applet_com.misakisata.soundroute", ", current default output")
+                        : "")
     Accessible.role: Accessible.Button
 
     HoverHandler { id: hoverHandler }
@@ -155,7 +163,7 @@ Item {
 
             Text {
                 anchors.centerIn: parent
-                text: "接入"
+                text: i18nd("plasma_applet_com.misakisata.soundroute", "Connect")
                 color: card.srPalette.accent
                 font.pixelSize: 9
                 font.weight: Font.DemiBold
@@ -172,7 +180,7 @@ Item {
 
             Text {
                 anchors.centerIn: parent
-                text: "默认"
+                text: i18nd("plasma_applet_com.misakisata.soundroute", "Default")
                 color: card.srPalette.accent
                 font.pixelSize: 9
                 font.weight: Font.DemiBold
@@ -210,7 +218,9 @@ Item {
         height: 26
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        Accessible.name: card.muted ? "取消静音" : "静音"
+        Accessible.name: card.muted
+                         ? i18nd("plasma_applet_com.misakisata.soundroute", "Unmute")
+                         : i18nd("plasma_applet_com.misakisata.soundroute", "Mute")
         onClicked: card.muteClicked()
 
         Rectangle {
@@ -247,7 +257,7 @@ Item {
         trackColor: Qt.rgba(card.srPalette.foreground.r, card.srPalette.foreground.g,
                             card.srPalette.foreground.b, 0.16)
         knobColor: card.srPalette.foreground
-        Accessible.name: "输出音量"
+        Accessible.name: i18nd("plasma_applet_com.misakisata.soundroute", "Output volume")
         onMoved: function(value) { card.volumeMoved(value); }
     }
 
@@ -257,7 +267,9 @@ Item {
         anchors.rightMargin: 5
         anchors.verticalCenter: muteArea.verticalCenter
         width: 34
-        text: card.muted ? "静音" : card.percent + "%"
+        text: card.muted
+              ? i18nd("plasma_applet_com.misakisata.soundroute", "Muted")
+              : card.percent + "%"
         horizontalAlignment: Text.AlignRight
         color: card.muted ? card.srPalette.accent : card.srPalette.muted
         font.pixelSize: 9
@@ -273,7 +285,9 @@ Item {
         anchors.verticalCenter: muteArea.verticalCenter
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
-        Accessible.name: card.isDefault ? "当前默认输出" : "设为默认输出"
+        Accessible.name: card.isDefault
+                         ? i18nd("plasma_applet_com.misakisata.soundroute", "Current default")
+                         : i18nd("plasma_applet_com.misakisata.soundroute", "Set as default output")
         onClicked: {
             if (!card.isDefault) {
                 card.defaultClicked();

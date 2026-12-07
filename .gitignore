@@ -11,10 +11,21 @@ tests/preview-capture.png
 .qmlcache/
 build/
 dist/
+*.mo
+
+# CMake / local install trees
+.cache/
+cmake-build-*/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+.ninja_deps
+.ninja_log
 
 # Editors and OS metadata
 .idea/
 .vscode/
+*.kdev4
 *.swp
 .DS_Store
 *.log

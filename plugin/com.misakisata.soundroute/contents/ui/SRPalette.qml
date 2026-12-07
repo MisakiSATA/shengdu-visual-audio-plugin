@@ -33,9 +33,6 @@ QtObject {
     readonly property color dim: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.40)
     readonly property color faint: Qt.rgba(foreground.r, foreground.g, foreground.b, 0.18)
 
-    readonly property color accentSoft: Qt.rgba(accent.r, accent.g, accent.b, 0.14)
-    readonly property color accentFaint: Qt.rgba(accent.r, accent.g, accent.b, 0.075)
-    readonly property color glow: Qt.rgba(accent.r, accent.g, accent.b, 0.10)
     readonly property color green: "#6ed6a2"
     readonly property color amber: "#e7bd72"
     readonly property color red: "#ee7b75"

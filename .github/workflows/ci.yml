@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: Offscreen checks, package build and registry
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      # Checkout runs on the runner because the minimal archlinux image does
+      # not ship git. Every project command below runs inside the container.
+      - name: Start Arch Linux container
+        run: |
+          docker run --detach --name soundroute-ci \
+            --volume "$PWD:/workspace" \
+            --workdir /workspace \
+            archlinux:latest sleep infinity
+
+      - name: Install dependencies
+        run: |
+          docker exec soundroute-ci pacman -Syu --noconfirm --needed \
+            base-devel \
+            cmake \
+            extra-cmake-modules \
+            gettext \
+            qt6-declarative \
+            qt6-svg \
+            kpackage \
+            kirigami \
+            libplasma \
+            plasma-pa \
+            python-pyqt6
+
+      - name: QML lint (qmllint, all QML)
+        run: |
+          docker exec soundroute-ci bash -c \
+            'qmllint plugin/com.misakisata.soundroute/contents/ui/*.qml tests/*.qml'
+
+      - name: Validate translations (msgfmt --check)
+        run: |
+          docker exec soundroute-ci bash -c '
+            shopt -s nullglob
+            catalogs=(po/*.po)
+            if [ "${#catalogs[@]}" -eq 0 ]; then
+              echo "No po/*.po catalogs found yet; skipping msgfmt --check."
+              exit 0
+            fi
+            for po in "${catalogs[@]}"; do
+              echo "Checking ${po}"
+              msgfmt --check -o /tmp/soundroute-check.mo "${po}"
+            done
+          '
+
+      - name: Render preview offscreen
+        run: |
+          mkdir -p artifacts
+          docker exec soundroute-ci ./scripts/preview.sh artifacts/preview.png
+          test -s artifacts/preview.png
+
+      - name: Upload preview artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: soundroute-preview
+          path: artifacts/preview.png
+          if-no-files-found: error
+
+      - name: Configure and build with CMake
+        run: |
+          docker exec soundroute-ci cmake -S . -B build \
+            -DCMAKE_INSTALL_PREFIX=/workspace/.ci-prefix
+          docker exec soundroute-ci cmake --build build
+
+      - name: Install into a temporary prefix
+        run: |
+          docker exec soundroute-ci cmake --install build
+          test -f .ci-prefix/share/plasma/plasmoids/com.misakisata.soundroute/metadata.json
+
+      - name: Verify applet registry entry
+        run: |
+          docker exec -e XDG_DATA_HOME=/workspace/.ci-prefix/share \
+            soundroute-ci kpackagetool6 --type Plasma/Applet --list \
+            | tee registry.txt
+          grep -qx "com.misakisata.soundroute" registry.txt
+
+      # tests/run_all.py is owned by the audio/i18n work stream. It may not
+      # exist yet; this step then logs a notice instead of failing the build.
+      # The branch has not been exercised locally because that script is not
+      # in the repository at the time this workflow was written.
+      - name: Audio regression suite (optional, no audio output)
+        run: |
+          docker exec soundroute-ci bash -c '
+            if [ -f tests/run_all.py ]; then
+              python3 tests/run_all.py --no-audio
+            else
+              echo "::notice::tests/run_all.py is not present yet; skipped."
+            fi
+          '
+
+      - name: Stop container
+        if: always()
+        run: docker rm --force soundroute-ci || true
