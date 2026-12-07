@@ -48,8 +48,7 @@ jobs:
 
       - name: QML lint (qmllint, all QML)
         run: |
-          docker exec soundroute-ci bash -c \
-            'qmllint plugin/com.misakisata.soundroute/contents/ui/*.qml tests/*.qml'
+          docker exec soundroute-ci ./scripts/lint.sh
 
       - name: Validate translations (msgfmt --check)
         run: |
